@@ -308,6 +308,14 @@ Two consequences worth stating because they are easy to get wrong:
   binds (measured 0.31 s), so a start answer that arrived at fork time would describe a process
   that was not yet serving.
 
+- **The voice engine is non-deterministic per request.** NeuTTS-2E draws a fresh seed per
+  synthesis (`seed=None`), so three identical requests produce three distinct hashes and three
+  different durations. A cache keyed on `(text, voice, emotion)` can never hit; every repeat is
+  a full synthesis; any duration budget derived from text length is an estimate, not a
+  measurement. Kokoro with a fixed voice is deterministic — that is the engine to compare runs
+  against. This is a property, not a defect, and it is stated here so nobody builds a cache on
+  it.
+
 **Reach.** The controller's authority is reached through the relay's three endpoints and nothing
 else. `SOURCE-ADMISSION.md:29` keeps the browser client out of the shipped baseline on purpose
 ("runtime/service controls"), so the page that would call these endpoints is not in this
