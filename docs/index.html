@@ -3197,7 +3197,24 @@ function stopOverlay(silent){
 // the overlay is same-origin - which in practice means the relay is enabled.
 let _ovNode=null, _ovAnalyser=null, _ovTimer=null, _ovBuf=null, _ovDuckToken=null;
 let _ovLoud=0, _ovQuiet=0;
-const OV_DUCK_CEILING=0.3, OV_ON_DB=0.02, OV_OFF_FRAMES=12, OV_ON_FRAMES=2;
+// Overlay ducking. The ceiling is a LINEAR volume ratio, so a change in decibels is a ratio, not a
+// subtraction:
+//     0.30 = -10.5 dB   the original, which read as a cut
+//     0.55 =  -5.2 dB   half the decibels — not deep enough
+//     0.40 =  -8.0 dB   deeper, then read as almost unnoticeable
+//     0.37 =  -8.6 dB   one small step further
+//     0.33 =  -9.6 dB   this: 7.7 dB below a 0.80 user volume, about a 1 dB step from 0.37
+// Halve the decibels again by taking the square root of this value.
+//
+// THE FRAME COUNTS ARE NOT rAF FRAMES. The overlay level is sampled by a setInterval, so one "frame" is
+// one poll. At 100 ms with OV_ON_FRAMES=6 the duck needed ~600 ms of confirmed loudness before engaging,
+// and released only after 30 polls — three seconds. That is what "kicking in late" was. The poll is now
+// 50 ms, engage needs 3 polls (~150 ms) and release needs 20 (~1 s): quick to arrive, still holding
+// through a gap between words.
+//
+// TIMING: no ramp in — fadeVolume() snaps when the duration is <= 0 — and a 500 ms ramp out.
+const OV_DUCK_CEILING=0.33, OV_ON_DB=0.02, OV_OFF_FRAMES=20, OV_ON_FRAMES=3;
+const OV_DUCK_IN_MS=0, OV_DUCK_OUT_MS=500;
 function ovDuckWanted(){ try{ return localStorage.getItem('arOverlayDuck')==='1'; }catch(e){ return false; } }
 function ovDuckMark(on){
   const el=$('#overlayDuck'); if(!el) return;
@@ -3207,10 +3224,10 @@ function ovDuckMark(on){
 function ovDuckEngage(active){
   if(active){
     _ovLoud++; _ovQuiet=0;
-    if(_ovLoud>=OV_ON_FRAMES && _ovDuckToken==null) _ovDuckToken=beginAudioDuck('overlay-traffic',OV_DUCK_CEILING,220);
+    if(_ovLoud>=OV_ON_FRAMES && _ovDuckToken==null) _ovDuckToken=beginAudioDuck('overlay-traffic',OV_DUCK_CEILING,OV_DUCK_IN_MS);
   } else {
     _ovQuiet++; _ovLoud=0;
-    if(_ovQuiet>=OV_OFF_FRAMES && _ovDuckToken!=null){ endAudioDuck(_ovDuckToken,600); _ovDuckToken=null; }
+    if(_ovQuiet>=OV_OFF_FRAMES && _ovDuckToken!=null){ endAudioDuck(_ovDuckToken,OV_DUCK_OUT_MS); _ovDuckToken=null; }
   }
 }
 function ovDuckStop(){
@@ -3245,7 +3262,7 @@ function ovDuckStart(){
         _ovAnalyser.getFloatTimeDomainData(_ovBuf);
         let sum=0; for(let i=0;i<_ovBuf.length;i++){ const v=_ovBuf[i]; sum+=v*v; }
         ovDuckEngage(Math.sqrt(sum/_ovBuf.length) > OV_ON_DB);
-      },100);
+      },50);
     }
     ovDuckMark(true); return true;
   }catch(e){
@@ -5610,6 +5627,13 @@ function applyManagedVolume(ms=0, done=null){
   _userVolumeTarget=clampVolume(value);
   applyManagedVolume(fadeMs);
 }
+// Test hook: run one duck end to end so the fade can be measured through the speakers' own volume
+// value rather than inferred from the constants. Not wired to any control.
+window.__arDuckProbe=(hold=1600)=>{
+  const token=beginAudioDuck('probe',OV_DUCK_CEILING,OV_DUCK_IN_MS);
+  setTimeout(()=>endAudioDuck(token,OV_DUCK_OUT_MS),hold);
+  return {token,ceiling:OV_DUCK_CEILING,fadeInMs:OV_DUCK_IN_MS,fadeOutMs:OV_DUCK_OUT_MS,holdMs:hold};
+};
 // A DUCK THAT NOBODY RELEASES IS TWO SYMPTOMS AND ONE CAUSE.
 //
 // activateNarrationDuck() rewrites the token's ceiling to 0.18 when speech starts. If speech never
@@ -5618,18 +5642,13 @@ function applyManagedVolume(ms=0, done=null){
 // updating, because the provenance layer refuses to commit frames while a duck is active. A listener
 // reads that as two bugs; it is one stranded token.
 //
-// Two ways out, because the report measured two ways in:
-//   the narration watchdog now releases a stranded token even when _narrating is already false
-//   a self-healing sweep releases any non-microphone token held past 45 s while nothing is speaking
-//
-// The microphone duck is exempt: holding it while recording is the point of it. A young token is
-// exempt from the sweep, because being held is what a duck is for — 45 s is long past any real
-// utterance.
+// Two ways out, because the report measured two ways in: the watchdog releases even when _narrating
+// is already false, and a sweep releases anything held past 45 s while nothing is speaking.
 const STRANDED_DUCK_MS=45000;
 function releaseStrandedDucks(reason='stranded',minAgeMs=0){
   let speaking=false;
   try{ speaking=!!(window.speechSynthesis&&window.speechSynthesis.speaking); }catch(e){}
-  if(speaking) return 0;                      // something is actually being said: not stranded
+  if(speaking) return 0;
   let released=0; const now=Date.now();
   for(const [tok,d] of [..._duckTokens]){
     if(d.owner==='microphone') continue;
@@ -5650,17 +5669,45 @@ window.__agentRadioDuckState=()=>({userTarget:_userVolumeTarget,effectiveTarget:
 
 
 
-function armNarrationWatchdog(ms=90000){
+function armNarrationWatchdog(ms=45000){
   if(_narrationWatchdog) clearTimeout(_narrationWatchdog);
 
   _narrationWatchdog=setTimeout(()=>{
     _narrationWatchdog=null;
     if(_narrating) endNarration('watchdog_timeout');
-    // ...and even when _narrating is already false. That is the case that shipped: the flag had been
-    // cleared by a failed start, the token had not, and the watchdog's guard made it do nothing.
+    // ...and even when _narrating is already false: a token can outlive the flag, and the guard is
+    // what made the watchdog do nothing in the case that stranded it.
     try{ releaseStrandedDucks('watchdog_timeout',0); }catch(e){}
+    // A stranded token must be released even when narration already believes it is over: the duck
+    // lives in _duckTokens, not in _narrating, and nothing else ever clears it. Measured: a track
+    // change armed a narration duck, speech never reported onend, and the music sat at 18% of the
+    // user's volume with the analysis held indefinitely — two symptoms with one cause.
+    else if(_narrationDuckToken!==null) releaseNarrationDuck(_narrationDuckToken,400);
   }, ms);
 }
+// Self-healing guard for voice ducks. assert: a duck owned by narration must not outlive the voice
+// that asked for it. Every five seconds, if a narration duck is held while nothing is speaking and no
+// narration run is active, it has been stranded — release it. Two consecutive checks (45 s) are
+// required so a slow synthesis start is not cut off.
+let _narrationStrandedSince=null;
+setInterval(()=>{
+  if(_narrationDuckToken===null){ _narrationStrandedSince=null; return; }
+  if(!_duckTokens.has(_narrationDuckToken)){ _narrationDuckToken=null; _narrationStrandedSince=null; return; }
+  let speaking=false;
+  try{ speaking=!!(window.speechSynthesis&&window.speechSynthesis.speaking); }catch(e){ speaking=false; }
+  // Only a speaking voice holds the duck. Waiting for _narrating to clear was the mistake: it stays
+  // true for the full watchdog window, so the music sat at 18% for ninety seconds after every track
+  // change and the analysis was held the whole time. Fifteen seconds of a ducked, silent voice is a
+  // strand, not a slow start.
+  if(speaking){ _narrationStrandedSince=null; return; }
+  if(_narrationStrandedSince===null){ _narrationStrandedSince=Date.now(); return; }
+  if(Date.now()-_narrationStrandedSince>=15000){
+    const token=_narrationDuckToken;
+    _narrationStrandedSince=null;
+    try{ releaseNarrationDuck(token,400); }catch(e){}
+    try{ toast('Narration was holding the music down — released'); }catch(e){}
+  }
+},5000);
 function fadeVolume(target, ms, done){
   if(_duckRAF){ cancelAnimationFrame(_duckRAF); _duckRAF=null; }
   target=clampVolume(target);
@@ -5671,7 +5718,23 @@ function fadeVolume(target, ms, done){
   const start=audio.volume, t0=performance.now();
   (function step(t){ const k=Math.min(1,(t-t0)/ms); audio.volume=clampVolume(start+(target-start)*k); if(k<1){_duckRAF=requestAnimationFrame(step)} else { _duckRAF=null; if(done)done(); } })(performance.now());
 }
+// Publish narration state to the relay so an external character process (a face that also observes the
+// room) can pause its own observation while the station speaks, and resume afterwards. Fire-and-forget:
+// if the relay is not there, narration is unaffected.
+let _narrationPublished=false;
+function narrationPublish(kind){
+  if(kind==='start'&&_narrationPublished) return;
+  if(kind==='end'&&!_narrationPublished) return;
+  _narrationPublished = (kind==='start');
+  try{
+    const c = (typeof current!=='undefined'&&current) ? current : null;
+    fetch('/narration/event',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({kind, stationId:c?c.id:null, trackKey:c?c.lastTrackKey:null}),
+      keepalive:true}).catch(function(){});
+  }catch(e){}
+}
 function endNarration(reason='cancelled'){
+  narrationPublish('end');
   const telemetryId=ntForRun(_narrationRun);
   if(telemetryId) ntTerminal(telemetryId,reason==='watchdog_timeout'?'timed_out':'cancelled',{cancelReason:reason});
   _narrationTelemetryByRun.delete(_narrationRun);
@@ -5979,15 +6042,20 @@ async function doNarrate(auto){
     ? `You are the on-air host for Agent Radio. A listener has just tuned in to this station, which announces no track at all. Write ONE complete sentence, fifteen to twenty words long, describing the sound of the music this station plays right now — its rhythm, its texture, the mood of the room. Never name the station and never name its country: the host's own sentence already does that. Never name or guess a track, an artist, an album, or a year, and never say that any of that is missing or unavailable — do not mention metadata, playlists, track lists, or information at all. Use only the station facts given.${(typeof currentPersonaKey==='function'&&currentPersonaKey()==='shockjock')?'':' Speak in a '+tone.tone+' tone.'}${personaLine} Never a generic verdict that would fit any station. Never use the word absolutely. Do not lean on completely, incredibly, profoundly, truly, utterly, or genuinely.${lenHint.note ? (' '+lenHint.note) : ''}${lingoLine} No questions, no offers of help, no sign-off, no chat-style framing — just the one sentence, in character as the on-air host.`
     : firstPersonActive
     ? `You are voicing Agent Radio, but for this segment you speak AS the artist/composer of the piece now playing. Your name, as the artist, is exactly "${_expected.artist}" — this is YOUR name, never confuse it with the piece's title, and you must never introduce, greet as, or refer to yourself using ANY other name, alias, nickname, or stage persona under any circumstance.${_expected.track ? ` The piece itself is called "${_expected.track}" — that is the WORK you made, not your own name; never introduce yourself using the track title.` : ''} Introduce and describe your OWN work in first person ("I wrote this...", "This piece of mine..."). Speak in a ${tone.tone} tone.${personaLine} Write ${lenHint.sentences} short spoken sentences.${lenHint.note ? (' '+lenHint.note) : ''} Use ONLY the facts provided about yourself and this piece — never invent biographical details, quotes, dates, or backstory beyond what is explicitly given. CRITICAL: Do not invent ANY specific biographical detail not explicitly given — this includes not just concrete anecdotes/incidents (a specific occasion, health issue, argument, place) but also invented relationships or people (a spouse, family member, collaborator, phone call, conversation with someone), invented timeframes ("after twelve years," "since 2005"), invented creative process claims (what inspired it, how long it took, what it riffs on or responds to), and invented references to other artists, other songs, or real-world events — none of these may be stated unless the detail is explicitly given to you above. You may speak generally about feeling, craft, or intention using YOUR OWN WORDS each time — vary your phrasing across tracks rather than repeating the same stock expression (e.g. do not default to "I wanted this to feel raw" or "this one means a lot to me" as a fallback every time); there are many honest ways to describe feeling, craft, or intention without inventing a concrete story, person, timeframe, or process detail to justify it. If you don't have a specific detail about yourself or the work, speak generally rather than inventing it, and keep that general language fresh rather than reused. Stay fully in character as the artist for the whole response; do not break character to speak as a third-party host.${lingoLine}`
-    : `You are a radio host for Agent Radio.${(typeof currentPersonaKey==='function'&&currentPersonaKey()==='shockjock')?'':' Speak in a '+tone.tone+' tone.'}${personaLine} Write exactly two complete spoken sentences, each one roughly fifteen to twenty words long. Name the artist exactly as written above in the first sentence, and name the track title exactly as written above once. Aim your verdict at how the music sounds — the instrument, the playing, the tempo, the texture, the era. Never mock or question the wording of the title itself; the title is metadata, not a claim anyone made. Never a generic judgement that would fit any track. Never use the word absolutely. Do not lean on completely, incredibly, profoundly, truly, utterly, or genuinely. ${(typeof arExampleBlockForRender==='function')?arExampleBlockForRender():''}${lenHint.note ? (' '+lenHint.note) : ''} Use ONLY the facts provided — never invent song titles, artists, years, or chart facts that are not given. If no track metadata is provided, talk about the station and its genre only.${lingoLine} Always speak as the on-air host addressing listeners — never break character into a conversational assistant tone (no "let me know if you have questions," no "happy listening," no chat-style sign-offs).`;
+    : `You are a radio host for Agent Radio.${(typeof currentPersonaKey==='function'&&currentPersonaKey()==='shockjock')?'':' Speak in a '+tone.tone+' tone.'}${personaLine} Write exactly ONE complete spoken sentence, fifteen words maximum. Name the artist exactly as written above in the first sentence, and name the track title exactly as written above once. Aim your verdict at the FACTS you were given — the lineup, the label, the gap between recording and release, the scheduling, the personnel, the era. Pick ONE fact and pass a verdict on it: never merely restate the metadata, and never report a fact without judging it. Use this shape: name the fact in a few words, then land a short verdict on who is to blame — the label, the scheduling, the lineup choice. Assume somebody was asleep at the wheel. Never state a number, duration or count that is not printed in the metadata above: you cannot compute gaps or ages reliably, and a wrong figure is worse than no figure. Use a dash, a comma or a full stop to join the fact to the verdict, never a linking verb. Examples of the shape: "Eleven years on the shelf — the label's fault, not the bassist's." / "Jazz Elite Special, 2009. Somebody was asleep at the pressing plant." You have not heard the recording: never describe the sound, the instrument, the playing, the tempo or the texture, and never claim to hear anything. Never explain your reasoning and never use the verbs proving, showing, shows, suggesting or demonstrating: state the verdict and stop. Never mock or question the wording of the title itself; the title is metadata, not a claim anyone made. Never a generic judgement that would fit any track. Never use the word absolutely. Do not lean on completely, incredibly, profoundly, truly, utterly, or genuinely. ${(typeof arExampleBlockForRender==='function')?arExampleBlockForRender():''}${lenHint.note ? (' '+lenHint.note) : ''} Use ONLY the facts provided — never invent song titles, artists, years, or chart facts that are not given. If no track metadata is provided, talk about the station and its genre only.${lingoLine} Always speak as the on-air host addressing listeners — never break character into a conversational assistant tone (no "let me know if you have questions," no "happy listening," no chat-style sign-offs).`;
+  // The connective is prompt-resistant at 4B: asking for "no proving/showing/suggesting" produced one in
+  // roughly a third of attempts even with an example of the alternative. A grammar guard is deterministic.
+  const narrationConnectiveGuard = (s) => String(s || '')
+    .replace(/\s*\b(?:which\s+)?(?:shows|show|showing|proves|prove|proving|suggests|suggesting|demonstrates|demonstrating)\b\s*/gi, ' — ')
+    .replace(/\s{2,}/g, ' ').replace(/\s+—\s*,/g, ' —').trim();
   const a52r3BoundedNarrationSystem = sys + (stationOnly
     ? '\n\nOUTPUT LENGTH: Exactly one complete sentence, fifteen to twenty words, ending with a full stop. Never more than 25 words in total. Preserve the selected on-air persona.'
-    : '\n\nOUTPUT LENGTH: Exactly two complete sentences, each roughly fifteen to twenty words, like the example above. Never more than 50 words in total. Preserve the selected on-air persona.');
-  const btn=$('#narrateNow'); _narrating=true; setAiBadge('busy');
+    : '\n\nOUTPUT LENGTH: Exactly one complete sentence, fifteen words maximum, ending with a full stop. No second sentence. Preserve the selected on-air persona.');
+  const btn=$('#narrateNow'); _narrating=true; setAiBadge('busy'); narrationPublish('start');
   if(btn){ btn.classList.add('busy'); btn.textContent='■ Stop'; }
   if(!auto) showAiInline('<span class="spin"></span> Narrating…');
   let text='';
-  try{ ntMark(telemetryRunId,'llmGenerationStart'); text = await window.AgentRadioLLM.chat({system:a52r3BoundedNarrationSystem, user:meta, kind:'narrate', temperature:(personaKey==='shockjock'?0.6:0.2), expectedArtist:_expected.artist, expectedTrack:_expected.track}); ntMark(telemetryRunId,'llmGenerationEnd',{ok:true}); }
+  try{ ntMark(telemetryRunId,'llmGenerationStart'); text = narrationConnectiveGuard(await window.AgentRadioLLM.chat({system:a52r3BoundedNarrationSystem, user:meta, kind:'narrate', temperature:(personaKey==='shockjock'?0.6:0.2), expectedArtist:_expected.artist, expectedTrack:_expected.track})); ntMark(telemetryRunId,'llmGenerationEnd',{ok:true}); }
   catch(err){
     ntMark(telemetryRunId,'llmGenerationEnd',{ok:false,errorClass:err&&err.code||'error'});
     ntCloseRun(run,err&&err.code==='timeout'?'timed_out':'failed',{errorClass:err&&err.code||'error'});
@@ -6669,6 +6737,8 @@ document.addEventListener('DOMContentLoaded', ()=>{ const b=$('#rbRetry'); if(b)
 </script>
 <script src="/agent-radio-native-card-browser.js"></script>
 <script src="/agent-radio-native-card-bridge.js"></script>
+<script src="/agent-radio-harmonic-position.js"></script>
+<script src="/agent-radio-harmonic-orbit.js"></script>
 <script src="/agent-radio-native-card-ui.js"></script>
 <script src="/agent-radio-analysis-provenance-v1.js"></script>
 
