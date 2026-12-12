@@ -5740,11 +5740,14 @@ function rayShow(){
     return;
   }
   _rayBox.style.display = 'block';
-}function narrationPublish(kind, text){
+}
+function rayHide(){ if(_rayBox) _rayBox.style.display = 'none'; }
+function narrationPublish(kind, text){
   if(kind==='end'&&!_narrationPublished&&kind!=='end') return;
   if(kind==='prepare'||kind==='start') _narrationPublished = true;
-  if(kind==='prepare') rayShow();
-  if(kind==='end') rayHide();
+  // guarded: a missing presentation helper must never take the station logic down with it
+  try{ if(kind==='prepare' && typeof rayShow==='function') rayShow();
+       if(kind==='end' && typeof rayHide==='function') rayHide(); }catch(e){}
   try{
     const c = (typeof current!=='undefined'&&current) ? current : null;
     fetch('/narration/event',{method:'POST',headers:{'Content-Type':'application/json'},
