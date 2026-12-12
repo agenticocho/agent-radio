@@ -240,6 +240,7 @@ const agentRadioNarrationClients = new Set();
 let agentRadioNarrationState = { narrating: false, stationId: null, trackKey: null, since: null };
 let agentRadioNarrationWav = null;          // the last WAV we broadcast, verbatim
 let agentRadioNarrationWavSeq = 0;
+const agentRadioRayDiag = [];   // last few lip-sync reports from the page
 
 function agentRadioAuthReply(res, status, body) {
   res.statusCode = status;
@@ -2647,6 +2648,28 @@ return serveDjEnrich(req, res, u);
     up.on('error', () => agentRadioRuntimeReply(res, 502, { ok: false, error: 'face_unreachable' }));
     up.end();
     return;
+  }
+  // ── narration diagnostics: what the page's analyser actually measured ────────────────────────────
+  // Lip-sync can fail silently - a suspended context, an element that never advances, a face that is not
+  // there yet - and from this side of the wire every one of those looks the same. The page reports one
+  // summary per utterance so the failure can be read instead of guessed at.
+  if (method === 'POST' && route === '/narration/diag') {
+    if (!isLocalhostReq(req)) return agentRadioRuntimeReply(res, 403, { ok: false, error: 'localhost_only' });
+    const chunks = []; let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > 32 * 1024) req.destroy(); else chunks.push(c); });
+    req.on('end', () => {
+      try {
+        const rec = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        rec.at = Date.now();
+        agentRadioRayDiag.unshift(rec);
+        if (agentRadioRayDiag.length > 8) agentRadioRayDiag.length = 8;
+      } catch (e) { /* a bad report must never break narration */ }
+      agentRadioRuntimeReply(res, 200, { ok: true, kept: agentRadioRayDiag.length });
+    });
+    return;
+  }
+  if (method === 'GET' && route === '/narration/diag') {
+    return agentRadioRuntimeReply(res, 200, { ok: true, reports: agentRadioRayDiag });
   }
   if (method === 'GET' && route === '/narration/last.wav') {
     if (!isLocalhostReq(req)) return agentRadioRuntimeReply(res, 403, { ok: false, error: 'localhost_only' });
