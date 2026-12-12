@@ -3738,6 +3738,7 @@ async function speakSelectedDjText(text,genre,owner='manual',speechMeta={}){
   }
   if(ok){
     try{
+      narrationPublish('start', text);   // the words ride along so a face can lip-sync
       const startPromise=speakWithNeuTTS(text,tone.tone,personaKey,speakerKey,done,()=>run===_narrationRun&&_narrating&&_speechOwner===owner,telemetryRunId);
       const started=owner==='story'?await r13r13r4AwaitStoryNeuTTS(startPromise,run,telemetryRunId):await startPromise;
       if(!started)done({reason:'aborted',backend:'neutts',cancelReason:'not_started'});
@@ -5498,12 +5499,17 @@ function diaryRecentContext(){
 // window; if unreachable or it errors mid-request, narration transparently
 // falls back to the existing browser speechSynthesis path — this is a
 // quality enhancement, never a new point of failure for narration itself.
-const NEUTTS_BASE = (typeof window!=='undefined' && window.AGENT_RADIO_NEUTTS_BASE) || 'http://127.0.0.1:8091';
+// Narration audio goes through the relay, not straight to 8091: the relay proxies the request and keeps
+// the exact bytes it returns, so an external face can fetch what was actually broadcast instead of
+// re-synthesising the line. Empty base = same origin.
+const NEUTTS_BASE = (typeof window!=='undefined' && window.AGENT_RADIO_NEUTTS_BASE) || '';
+const NEUTTS_HEALTH = NEUTTS_BASE ? NEUTTS_BASE+'/health' : '/narration/health';
+const NEUTTS_SYNTH  = NEUTTS_BASE ? NEUTTS_BASE+'/synthesize' : '/narration/tts';
 let _neuttsAvailable = null, _neuttsLastProbe = 0;
 async function neuttsProbe(){
   if(_neuttsAvailable!=null && (Date.now()-_neuttsLastProbe)<15000) return _neuttsAvailable;
   _neuttsLastProbe = Date.now();
-  try{ const r=await fetch(NEUTTS_BASE+'/health', {cache:'no-store'}); _neuttsAvailable = !!(r && r.ok); }
+  try{ const r=await fetch(NEUTTS_HEALTH, {cache:'no-store'}); _neuttsAvailable = !!(r && r.ok); }
   catch(e){ _neuttsAvailable = false; }
   return _neuttsAvailable;
 }
@@ -5525,7 +5531,7 @@ async function speakWithNeuTTS(text, toneLabel, personaKey, speakerKey, onend, i
   const telemetry=ntApi();
   if(telemetry&&telemetryRunId) telemetry.ttsRequest(telemetryRunId);
   try{
-    const r = await fetch(NEUTTS_BASE+'/synthesize', {
+    const r = await fetch(NEUTTS_SYNTH, {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ text, tone: toneLabel, persona: personaKey, speaker: speakerKey }),
       signal: controller.signal
@@ -5691,14 +5697,14 @@ function fadeVolume(target, ms, done){
 // room) can pause its own observation while the station speaks, and resume afterwards. Fire-and-forget:
 // if the relay is not there, narration is unaffected.
 let _narrationPublished=false;
-function narrationPublish(kind){
-  if(kind==='start'&&_narrationPublished) return;
-  if(kind==='end'&&!_narrationPublished) return;
-  _narrationPublished = (kind==='start');
+function narrationPublish(kind, text){
+  if(kind==='end'&&!_narrationPublished&&kind!=='end') return;
+  if(kind==='prepare'||kind==='start') _narrationPublished = true;
   try{
     const c = (typeof current!=='undefined'&&current) ? current : null;
     fetch('/narration/event',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({kind, stationId:c?c.id:null, trackKey:c?c.lastTrackKey:null}),
+      body:JSON.stringify({kind, stationId:c?c.id:null, trackKey:c?c.lastTrackKey:null,
+                           text:(kind==='start'&&typeof text==='string')?text:null}),
       keepalive:true}).catch(function(){});
   }catch(e){}
 }
@@ -6100,7 +6106,7 @@ async function doNarrate(auto){
   const a52r3BoundedNarrationSystem = sys + (stationOnly
     ? '\n\nOUTPUT LENGTH: Exactly one complete sentence, fifteen to twenty words, ending with a full stop. Never more than 25 words in total. Preserve the selected on-air persona.'
     : '\n\nOUTPUT LENGTH: Exactly one complete sentence, fifteen words maximum, ending with a full stop. No second sentence. Preserve the selected on-air persona.');
-  const btn=$('#narrateNow'); _narrating=true; setAiBadge('busy'); narrationPublish('start');
+  const btn=$('#narrateNow'); _narrating=true; setAiBadge('busy'); narrationPublish('prepare');
   if(btn){ btn.classList.add('busy'); btn.textContent='■ Stop'; }
   if(!auto) showAiInline('<span class="spin"></span> Narrating…');
   let text='';

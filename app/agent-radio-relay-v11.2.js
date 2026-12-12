@@ -238,6 +238,8 @@ async function agentRadioHandleRuntimeController(req, res, route) {
 // requests; there is no persistence and nothing to reconcile on restart.
 const agentRadioNarrationClients = new Set();
 let agentRadioNarrationState = { narrating: false, stationId: null, trackKey: null, since: null };
+let agentRadioNarrationWav = null;          // the last WAV we broadcast, verbatim
+let agentRadioNarrationWavSeq = 0;
 
 function agentRadioAuthReply(res, status, body) {
   res.statusCode = status;
@@ -2581,6 +2583,58 @@ return serveDjEnrich(req, res, u);
   // A tiny SSE surface so an external character process can pause its own observation when the
   // station starts narrating, and resume when it stops. Deliberately loopback-only and stateless:
   // no auth header, no nonce, nothing to keep in sync with the page.
+  // ── narration audio: proxy to the TTS server and cache the exact bytes we broadcast ────────────
+  // A face that lip-syncs should play the same audio the station played, not re-synthesise the same
+  // line. Routing the page's TTS through the relay means the cached WAV IS the broadcast audio.
+  if (method === 'POST' && route === '/narration/tts') {
+    if (!isLocalhostReq(req)) {
+      return agentRadioRuntimeReply(res, 403, { ok: false, error: 'localhost_only' });
+    }
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > 128 * 1024) req.destroy(); else chunks.push(c); });
+    req.on('end', () => {
+      const body = Buffer.concat(chunks);
+      const upstream = http.request({ host: '127.0.0.1', port: 8091, path: '/synthesize', method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': body.length } }, (ur) => {
+        const parts = [];
+        ur.on('data', (d) => parts.push(d));
+        ur.on('end', () => {
+          const buf = Buffer.concat(parts);
+          if (ur.statusCode === 200 && buf.length > 44) {
+            agentRadioNarrationWav = { id: ++agentRadioNarrationWavSeq, at: Date.now(), buf };
+          }
+          res.writeHead(ur.statusCode || 502, {
+            'Content-Type': ur.headers['content-type'] || 'audio/wav',
+            'X-NeuTTS-Chunks': ur.headers['x-neutts-chunks'] || '',
+            'X-Narration-Id': agentRadioNarrationWav ? agentRadioNarrationWav.id : ''
+          });
+          res.end(buf);
+        });
+      });
+      upstream.on('error', (e) => agentRadioRuntimeReply(res, 502, { ok: false, error: 'tts_unreachable', detail: String(e.message || e) }));
+      upstream.end(body);
+    });
+    return;
+  }
+  if (method === 'GET' && route === '/narration/health') {
+    if (!isLocalhostReq(req)) return agentRadioRuntimeReply(res, 403, { ok: false, error: 'localhost_only' });
+    const up = http.request({ host: '127.0.0.1', port: 8091, path: '/health', method: 'GET' }, (ur) => {
+      const parts = []; ur.on('data', (d) => parts.push(d));
+      ur.on('end', () => { res.writeHead(ur.statusCode || 502, { 'Content-Type': ur.headers['content-type'] || 'application/json' }); res.end(Buffer.concat(parts)); });
+    });
+    up.on('error', () => agentRadioRuntimeReply(res, 502, { ok: false, error: 'tts_unreachable' }));
+    up.end();
+    return;
+  }
+  if (method === 'GET' && route === '/narration/last.wav') {
+    if (!isLocalhostReq(req)) return agentRadioRuntimeReply(res, 403, { ok: false, error: 'localhost_only' });
+    if (!agentRadioNarrationWav) return agentRadioRuntimeReply(res, 404, { ok: false, error: 'no_narration_audio_yet' });
+    res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': agentRadioNarrationWav.buf.length,
+      'Cache-Control': 'no-store', 'X-Narration-Id': String(agentRadioNarrationWav.id),
+      'X-Narration-At': String(agentRadioNarrationWav.at) });
+    return res.end(agentRadioNarrationWav.buf);
+  }
   if (method === 'GET' && route === '/narration/events') {
     if (!isLocalhostReq(req)) {
       return agentRadioRuntimeReply(res, 403, { ok: false, error: 'localhost_only' });
@@ -2606,11 +2660,13 @@ return serveDjEnrich(req, res, u);
       try { d = JSON.parse(raw || '{}'); } catch (e) {
         return agentRadioRuntimeReply(res, 400, { ok: false, error: 'bad_json' });
       }
-      const kind = d.kind === 'end' ? 'end' : 'start';
+      const kind = d.kind === 'end' ? 'end' : (d.kind === 'start' ? 'start' : 'prepare');
       const evt = { kind, stationId: d.stationId || null, trackKey: d.trackKey || null, at: Date.now() };
-      agentRadioNarrationState = { narrating: kind === 'start', stationId: evt.stationId,
+      // the spoken text rides along on start so an external face can reproduce the audio it lip-syncs to
+      if (typeof d.text === 'string' && d.text) evt.text = d.text;
+      agentRadioNarrationState = { narrating: kind !== 'end', stationId: evt.stationId,
                                    trackKey: evt.trackKey, since: evt.at };
-      const name = kind === 'start' ? 'narration.start' : 'narration.end';
+      const name = kind === 'end' ? 'narration.end' : (kind === 'start' ? 'narration.start' : 'narration.prepare');
       const line = `event: ${name}\ndata: ${JSON.stringify(evt)}\n\n`;
       for (const client of agentRadioNarrationClients) { try { client.write(line); } catch (e) {} }
       agentRadioRuntimeReply(res, 200, { ok: true, subscribers: agentRadioNarrationClients.size });
