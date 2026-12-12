@@ -63,6 +63,11 @@ const dns   = require('dns');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
 const AGENT_RADIO_AUTH_HELPER = process.env.AGENT_RADIO_AUTH_HELPER || '';
+
+// narration event fan-out (SSE). Declared here so both the broadcaster and the state survive across
+// requests; there is no persistence and nothing to reconcile on restart.
+const agentRadioNarrationClients = new Set();
+let agentRadioNarrationState = { narrating: false, stationId: null, trackKey: null, since: null };
 const AGENT_RADIO_AUTH_ACTIONS = new Set(['manual-narrate', 'session-summary']);
 const AGENT_RADIO_AUTH_GRANTS = new Map();
 const AGENT_RADIO_AUTH_TTL_MS = 60_000;
@@ -2572,6 +2577,46 @@ return serveDjEnrich(req, res, u);
     return agentRadioHandleRuntimeController(req, res, route);
   }
 
+  // ── narration events ───────────────────────────────────────────────────────────────────────────
+  // A tiny SSE surface so an external character process can pause its own observation when the
+  // station starts narrating, and resume when it stops. Deliberately loopback-only and stateless:
+  // no auth header, no nonce, nothing to keep in sync with the page.
+  if (method === 'GET' && route === '/narration/events') {
+    if (!isLocalhostReq(req)) {
+      return agentRadioRuntimeReply(res, 403, { ok: false, error: 'localhost_only' });
+    }
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive', 'X-Accel-Buffering': 'no'
+    });
+    res.write(`event: hello\ndata: ${JSON.stringify({ state: agentRadioNarrationState })}\n\n`);
+    agentRadioNarrationClients.add(res);
+    const hb = setInterval(() => { try { res.write(': heartbeat\n\n'); } catch (e) {} }, 15000);
+    req.on('close', () => { clearInterval(hb); agentRadioNarrationClients.delete(res); });
+    return;
+  }
+  if (method === 'POST' && route === '/narration/event') {
+    if (!isLocalhostReq(req)) {
+      return agentRadioRuntimeReply(res, 403, { ok: false, error: 'localhost_only' });
+    }
+    let raw = '';
+    req.on('data', (c) => { raw += c; if (raw.length > 8192) req.destroy(); });
+    req.on('end', () => {
+      let d = {};
+      try { d = JSON.parse(raw || '{}'); } catch (e) {
+        return agentRadioRuntimeReply(res, 400, { ok: false, error: 'bad_json' });
+      }
+      const kind = d.kind === 'end' ? 'end' : 'start';
+      const evt = { kind, stationId: d.stationId || null, trackKey: d.trackKey || null, at: Date.now() };
+      agentRadioNarrationState = { narrating: kind === 'start', stationId: evt.stationId,
+                                   trackKey: evt.trackKey, since: evt.at };
+      const name = kind === 'start' ? 'narration.start' : 'narration.end';
+      const line = `event: ${name}\ndata: ${JSON.stringify(evt)}\n\n`;
+      for (const client of agentRadioNarrationClients) { try { client.write(line); } catch (e) {} }
+      agentRadioRuntimeReply(res, 200, { ok: true, subscribers: agentRadioNarrationClients.size });
+    });
+    return;
+  }
   if (method === 'GET' && route === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
