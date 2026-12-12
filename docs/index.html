@@ -6925,16 +6925,9 @@ $('#tsback').onclick=async()=>{
   }catch(e){ toast('Time shift needs the local relay running'); }
 };
 $('#narrateNow').onclick=async()=>{
-  /* A5.3R16R8: auth and generation are separate failures. A single catch here
-     reported a relay 503 (native_auth_unavailable) as "authorization denied"
-     and logged nothing. */
-  try{
-    await agentRadioNativeAuthorize('manual-narrate');
-  }catch(error){
-    console.error('[narrate] authorization failed', error);
-    toast('Narration authorization denied: '+((error&&error.message)||'unknown'));
-    return;
-  }
+  /* No system authorization here any more. Pressing Narrate asks the local relay to speak a sentence; there
+     is no privileged operation behind it, so making the operating system ask for a password was gating
+     nothing and failing a working feature whenever the prompt was dismissed. Only generation can fail. */
   try{
     await doNarrate(false);
   }catch(error){
