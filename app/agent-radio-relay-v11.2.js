@@ -63,11 +63,6 @@ const dns   = require('dns');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
 const AGENT_RADIO_AUTH_HELPER = process.env.AGENT_RADIO_AUTH_HELPER || '';
-
-// narration event fan-out (SSE). Declared here so both the broadcaster and the state survive across
-// requests; there is no persistence and nothing to reconcile on restart.
-const agentRadioNarrationClients = new Set();
-let agentRadioNarrationState = { narrating: false, stationId: null, trackKey: null, since: null };
 const AGENT_RADIO_AUTH_ACTIONS = new Set(['manual-narrate', 'session-summary']);
 const AGENT_RADIO_AUTH_GRANTS = new Map();
 const AGENT_RADIO_AUTH_TTL_MS = 60_000;
@@ -238,6 +233,11 @@ async function agentRadioHandleRuntimeController(req, res, route) {
     agentRadioRuntimeControllerBusy = false;
   }
 }
+
+// narration event fan-out (SSE). Declared here so both the broadcaster and the state survive across
+// requests; there is no persistence and nothing to reconcile on restart.
+const agentRadioNarrationClients = new Set();
+let agentRadioNarrationState = { narrating: false, stationId: null, trackKey: null, since: null };
 
 function agentRadioAuthReply(res, status, body) {
   res.statusCode = status;
