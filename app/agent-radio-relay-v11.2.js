@@ -2606,11 +2606,13 @@ return serveDjEnrich(req, res, u);
       try { d = JSON.parse(raw || '{}'); } catch (e) {
         return agentRadioRuntimeReply(res, 400, { ok: false, error: 'bad_json' });
       }
-      const kind = d.kind === 'end' ? 'end' : 'start';
+      const kind = d.kind === 'end' ? 'end' : (d.kind === 'start' ? 'start' : 'prepare');
       const evt = { kind, stationId: d.stationId || null, trackKey: d.trackKey || null, at: Date.now() };
-      agentRadioNarrationState = { narrating: kind === 'start', stationId: evt.stationId,
+      // the spoken text rides along on start so an external face can reproduce the audio it lip-syncs to
+      if (typeof d.text === 'string' && d.text) evt.text = d.text;
+      agentRadioNarrationState = { narrating: kind !== 'end', stationId: evt.stationId,
                                    trackKey: evt.trackKey, since: evt.at };
-      const name = kind === 'start' ? 'narration.start' : 'narration.end';
+      const name = kind === 'end' ? 'narration.end' : (kind === 'start' ? 'narration.start' : 'narration.prepare');
       const line = `event: ${name}\ndata: ${JSON.stringify(evt)}\n\n`;
       for (const client of agentRadioNarrationClients) { try { client.write(line); } catch (e) {} }
       agentRadioRuntimeReply(res, 200, { ok: true, subscribers: agentRadioNarrationClients.size });

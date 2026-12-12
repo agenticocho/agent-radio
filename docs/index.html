@@ -3735,6 +3735,7 @@ async function speakSelectedDjText(text,genre,owner='manual',speechMeta={}){
   }
   if(ok){
     try{
+      narrationPublish('start', text);   // the words ride along so a face can lip-sync
       const startPromise=speakWithNeuTTS(text,tone.tone,personaKey,speakerKey,done,()=>run===_narrationRun&&_narrating&&_speechOwner===owner,telemetryRunId);
       const started=owner==='story'?await r13r13r4AwaitStoryNeuTTS(startPromise,run,telemetryRunId):await startPromise;
       if(!started)done({reason:'aborted',backend:'neutts',cancelReason:'not_started'});
@@ -5688,14 +5689,14 @@ function fadeVolume(target, ms, done){
 // room) can pause its own observation while the station speaks, and resume afterwards. Fire-and-forget:
 // if the relay is not there, narration is unaffected.
 let _narrationPublished=false;
-function narrationPublish(kind){
-  if(kind==='start'&&_narrationPublished) return;
-  if(kind==='end'&&!_narrationPublished) return;
-  _narrationPublished = (kind==='start');
+function narrationPublish(kind, text){
+  if(kind==='end'&&!_narrationPublished&&kind!=='end') return;
+  if(kind==='prepare'||kind==='start') _narrationPublished = true;
   try{
     const c = (typeof current!=='undefined'&&current) ? current : null;
     fetch('/narration/event',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({kind, stationId:c?c.id:null, trackKey:c?c.lastTrackKey:null}),
+      body:JSON.stringify({kind, stationId:c?c.id:null, trackKey:c?c.lastTrackKey:null,
+                           text:(kind==='start'&&typeof text==='string')?text:null}),
       keepalive:true}).catch(function(){});
   }catch(e){}
 }
@@ -6017,7 +6018,7 @@ async function doNarrate(auto){
   const a52r3BoundedNarrationSystem = sys + (stationOnly
     ? '\n\nOUTPUT LENGTH: Exactly one complete sentence, fifteen to twenty words, ending with a full stop. Never more than 25 words in total. Preserve the selected on-air persona.'
     : '\n\nOUTPUT LENGTH: Exactly one complete sentence, fifteen words maximum, ending with a full stop. No second sentence. Preserve the selected on-air persona.');
-  const btn=$('#narrateNow'); _narrating=true; setAiBadge('busy'); narrationPublish('start');
+  const btn=$('#narrateNow'); _narrating=true; setAiBadge('busy'); narrationPublish('prepare');
   if(btn){ btn.classList.add('busy'); btn.textContent='■ Stop'; }
   if(!auto) showAiInline('<span class="spin"></span> Narrating…');
   let text='';
