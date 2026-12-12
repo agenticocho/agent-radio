@@ -5590,7 +5590,7 @@ function applyManagedVolume(ms=0, done=null){
   function beginAudioDuck(owner,ceiling,fadeMs=0){
     const token=++_duckTokenSeq
     const normalizedOwner=String(owner||'unknown')
-    _duckTokens.set(token,{owner:normalizedOwner,ceiling:clampVolume(ceiling)})
+    _duckTokens.set(token,{owner:normalizedOwner,ceiling:clampVolume(ceiling),at:Date.now()})
     const provenance=window.AgentRadioAnalysisProvenance
     if(provenance)provenance.begin(token,normalizedOwner)
     applyManagedVolume(fadeMs)
@@ -5610,7 +5610,43 @@ function applyManagedVolume(ms=0, done=null){
   _userVolumeTarget=clampVolume(value);
   applyManagedVolume(fadeMs);
 }
-window.__agentRadioDuckState=()=>({userTarget:_userVolumeTarget,effectiveTarget:managedVolumeTarget(),tokens:[..._duckTokens.entries()].map(([token,d])=>({token,...d})),audioVolume:audio.volume});
+// A DUCK THAT NOBODY RELEASES IS TWO SYMPTOMS AND ONE CAUSE.
+//
+// activateNarrationDuck() rewrites the token's ceiling to 0.18 when speech starts. If speech never
+// fires its end callback — no voices installed, synthesis blocked, the TTS unit disabled — nothing
+// restores the ceiling, so the music sits at 18% of the user's volume and the analysis panel stops
+// updating, because the provenance layer refuses to commit frames while a duck is active. A listener
+// reads that as two bugs; it is one stranded token.
+//
+// Two ways out, because the report measured two ways in:
+//   the narration watchdog now releases a stranded token even when _narrating is already false
+//   a self-healing sweep releases any non-microphone token held past 45 s while nothing is speaking
+//
+// The microphone duck is exempt: holding it while recording is the point of it. A young token is
+// exempt from the sweep, because being held is what a duck is for — 45 s is long past any real
+// utterance.
+const STRANDED_DUCK_MS=45000;
+function releaseStrandedDucks(reason='stranded',minAgeMs=0){
+  let speaking=false;
+  try{ speaking=!!(window.speechSynthesis&&window.speechSynthesis.speaking); }catch(e){}
+  if(speaking) return 0;                      // something is actually being said: not stranded
+  let released=0; const now=Date.now();
+  for(const [tok,d] of [..._duckTokens]){
+    if(d.owner==='microphone') continue;
+    if(minAgeMs>0 && now-(d.at||0)<minAgeMs) continue;
+    releaseNarrationDuck(tok,500);
+    released++;
+  }
+  if(released){
+    const id=ntForRun(_narrationRun);
+    if(id) ntMark(id,'duckReleased',{reason,stranded:released});
+    try{ console.info('[agent-radio] released '+released+' stranded duck(s): '+reason); }catch(e){}
+  }
+  return released;
+}
+setInterval(()=>{ try{ releaseStrandedDucks('self_heal_45s',STRANDED_DUCK_MS); }catch(e){} },5000);
+window.__agentRadioReleaseStranded=(minAgeMs)=>releaseStrandedDucks('manual',minAgeMs||0);
+window.__agentRadioDuckState=()=>({userTarget:_userVolumeTarget,effectiveTarget:managedVolumeTarget(),tokens:[..._duckTokens.entries()].map(([token,d])=>({token,...d,heldMs:Date.now()-(d.at||Date.now())})),audioVolume:audio.volume,speaking:(()=>{try{return !!(window.speechSynthesis&&window.speechSynthesis.speaking)}catch(e){return false}})()});
 
 
 
@@ -5620,6 +5656,9 @@ function armNarrationWatchdog(ms=90000){
   _narrationWatchdog=setTimeout(()=>{
     _narrationWatchdog=null;
     if(_narrating) endNarration('watchdog_timeout');
+    // ...and even when _narrating is already false. That is the case that shipped: the flag had been
+    // cleared by a failed start, the token had not, and the watchdog's guard made it do nothing.
+    try{ releaseStrandedDucks('watchdog_timeout',0); }catch(e){}
   }, ms);
 }
 function fadeVolume(target, ms, done){
