@@ -2627,6 +2627,27 @@ return serveDjEnrich(req, res, u);
     up.end();
     return;
   }
+  // ── /ray: the face, served same-origin ────────────────────────────────────────────────────────
+  // A cross-origin iframe does not inherit this page's user activation, so its AudioContext can stay
+  // suspended and the mouth never moves even though everything else looks correct. Proxying the page
+  // makes it same-origin and a click anywhere on the station unlocks it.
+  if (method === 'GET' && route === '/ray') {
+    if (!isLocalhostReq(req)) return agentRadioRuntimeReply(res, 403, { ok: false, error: 'localhost_only' });
+    const up = http.request({ host: '127.0.0.1', port: 8794, path: '/face', method: 'GET' }, (ur) => {
+      const parts = []; ur.on('data', (d) => parts.push(d));
+      ur.on('end', () => {
+        const body = Buffer.concat(parts);
+        res.writeHead(ur.statusCode === 200 ? 200 : 502, {
+          'Content-Type': ur.headers['content-type'] || 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store', 'Content-Length': body.length
+        });
+        res.end(body);
+      });
+    });
+    up.on('error', () => agentRadioRuntimeReply(res, 502, { ok: false, error: 'face_unreachable' }));
+    up.end();
+    return;
+  }
   if (method === 'GET' && route === '/narration/last.wav') {
     if (!isLocalhostReq(req)) return agentRadioRuntimeReply(res, 403, { ok: false, error: 'localhost_only' });
     if (!agentRadioNarrationWav) return agentRadioRuntimeReply(res, 404, { ok: false, error: 'no_narration_audio_yet' });
