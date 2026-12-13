@@ -3379,7 +3379,15 @@ const TA = (() => {
     }
     busy = false;
   }
-  async function mbGet(path){ mbReqCount++; reqCount++; const r = await _fetch(MB+path, {headers:{'Accept':'application/json'}}); return r.ok ? r.json() : null; }
+  async function mbGet(path){ mbReqCount++; reqCount++;
+    // Routed through the relay, not straight to musicbrainz.org. A browser cannot set a User-Agent, so every
+    // page-side lookup arrives anonymous and unthrottled - which is why the IP kept being refused with 503
+    // "the web server is currently busy" even while a single polite request from the shell succeeded. The relay
+    // sends a UA with a contact URL and spaces requests one per second, as their guidelines require.
+    let r;
+    try { r = await _fetch('/radio/mbproxy?path=' + encodeURIComponent(path), { headers: { 'Accept': 'application/json' } }); }
+    catch (e) { return null; }
+    return r.ok ? r.json() : null; }
   async function rawGet(url, asJson){ reqCount++; const r = await _fetch(url, {headers:{'Accept': asJson?'application/json':'*/*'}}); return r.ok ? (asJson ? r.json() : r) : null; }
 
   // ── Tier 1-2: release cover (MusicBrainz recording search -> Cover Art Archive) ──
@@ -6206,11 +6214,20 @@ function narrationNumbersIn(text){
 // then scheduled another attempt that failed the same way.
 // The last resort when the model's line cannot be used: names the station and, when known, the record. True,
 // specific, and better than announcing that the station still exists.
+function narrationNamesRecord(text, artist, title){
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const body = norm(text);
+  const hasArtist = !artist || body.includes(norm(artist));
+  const hasTitle = !title || body.includes(norm(title));
+  return hasArtist && hasTitle;
+}
 function narrationFallbackLine(){
   const station = ((current && current.name) || 'Agent Radio').trim();
   const np = (current && current._np) || null;
-  const artist = (np && (np.artist || np.composer)) || '';
-  const title = String((np && (np.title || np.work)) || '').replace(/\s*[-–]\s*\d{1,2}:\d{2}\s*$/, '').trim();
+  // expectedSnapshot is the same authority the generation used, so it fills the gap when _np is thin.
+  const exp = (typeof expectedSnapshot !== 'undefined' && expectedSnapshot) ? expectedSnapshot : null;
+  const artist = (np && (np.artist || np.composer)) || (exp && exp.artist) || '';
+  const title = String((np && (np.title || np.work)) || (exp && exp.track) || '').replace(/\s*[-–]\s*\d{1,2}:\d{2}\s*$/, '').trim();
   if(artist && title) return `${station}, with ${artist} and ${title}.`;
   if(artist) return `${station}, and more from ${artist}.`;
   return `${station}, still on the air.`;
@@ -6727,6 +6744,14 @@ async function doNarrate(auto){
     if(!auto)showAiInline('Narration was withheld because it did not finish a complete thought. Try again.');
     scheduleAutoNarrateDrain(250);
     return;
+  }
+  // The model must actually name the record. Measured: given a history-shaped example it produced "this
+  // Genesis track is already played" - true, useless, and it never says which track. A prompt rule did not
+  // hold at 4B, so this is checked deterministically and repaired with a line that does name them.
+  if(!narrationNamesRecord(text, _expected.artist, _expected.track)){
+    narrationDiag({event:'names_missing', text:String(text || '').slice(0, 120),
+                   artist:_expected.artist || null, track:_expected.track || null});
+    text = narrationFallbackLine();
   }
   if(auto) _autoNarrateKey=trackKey;
   if(firstPersonActive) trackStockPhrases(text);

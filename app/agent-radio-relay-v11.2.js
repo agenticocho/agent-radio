@@ -2312,7 +2312,19 @@ async function serveDjEnrich(req, res, u) {
 // Read-only, GET-only, no auth. Positive cache 24h, negative cache 10min.
 // Never blocks playback or narration -- a failed/slow lookup just means the
 // caller narrates from ICY metadata alone, exactly as before this feature.
-const MB_UA = 'AgentRadio/10.0 ( local-only desktop app, no network service )';
+// MusicBrainz rate-limits per client and refuses clients whose User-Agent carries no contact: the API answers
+// 503 "the web server is currently busy" for a UA it considers anonymous, which looks exactly like an outage.
+// Measured 2026-12-12: this UA returned 200/200/200 across three spaced requests; the old
+// 'AgentRadio/10.0 ( local-only desktop app, no network service )' returned 200 then 503 on the same query.
+const MB_UA = 'AgentRadio/11.2 ( https://github.com/agenticocho/agent-radio-v11 )';
+// Their rule is one request per second per client. Requests are serialised against this clock rather than
+// fired as fast as the UI asks for them.
+let mbNextAt = 0;
+function mbSpacer() {
+  const wait = Math.max(0, mbNextAt - Date.now());
+  mbNextAt = Date.now() + wait + 1100;
+  return wait ? new Promise((r) => setTimeout(r, wait)) : Promise.resolve();
+}
 const MB_TTL_MS = 24 * 60 * 60 * 1000;
 const MB_NEG_TTL_MS = 10 * 60 * 1000;
 const MB_TIMEOUT_MS = 6000;
@@ -2402,6 +2414,7 @@ async function serveMusicBrainz(req, res, u) {
     }
   }
   try {
+    await mbSpacer();   // one request per second, as their guidelines require
     const json = await fetchMusicBrainz(artist, title);
     const facts = extractMbFacts(json);
     mbCache.set(key, { facts: facts, ts: now, neg: !facts });
@@ -2550,6 +2563,41 @@ if (method === 'GET' && route === '/agent-radio-story-packet-v1.js') {
   }
 
   // Favicon proxy (NEW v7) — registered-station-only, SSRF-guarded, cached.
+  // Passthrough for the page's own MusicBrainz lookups. A browser cannot set a User-Agent, so page-side calls
+  // arrive anonymous and unthrottled and the IP gets refused; this sends the compliant UA and the same 1/second
+  // spacing as the enrichment route.
+  if (method === 'GET' && route === '/radio/mbproxy') {
+    const p = u.searchParams.get('path') || '';
+    // Must be a path, with no traversal and no control characters. Quotes and spaces are legitimate in a
+    // Lucene query ('artist:"Genesis" AND recording:"Mama"') and were being rejected as a bad path.
+    if (!p || p.charAt(0) !== '/' || p.indexOf('..') !== -1 || /[\u0000-\u001f]/.test(p)) {
+      return agentRadioRuntimeReply(res, 400, { ok: false, error: 'bad-path' });
+    }
+    // The page hands us a decoded path; spaces and quotes are legal in a Lucene query but not in a request
+    // line, so the query half is re-encoded before it goes upstream.
+    const qi = p.indexOf('?');
+    const upPath = '/ws/2' + (qi === -1 ? encodeURI(p) : p.slice(0, qi) + '?' + encodeURI(p.slice(qi + 1)));
+    mbSpacer().then(() => new Promise((resolve) => {
+      const rq = https.request({
+        hostname: 'musicbrainz.org', port: 443, path: upPath, method: 'GET',
+        headers: { 'User-Agent': MB_UA, 'Accept': 'application/json' }, timeout: MB_TIMEOUT_MS
+      }, (ur) => {
+        let body = '';
+        ur.setEncoding('utf8');
+        ur.on('data', (c) => { body += c; if (body.length > MB_BYTE_CAP) ur.destroy(); });
+        ur.on('end', () => {
+          res.writeHead(ur.statusCode || 502, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(body || '{}');
+          resolve();
+        });
+      });
+      rq.on('error', () => { try { res.writeHead(502, { 'Content-Type': 'application/json' }); res.end('{"ok":false,"error":"mbproxy-failed"}'); } catch (e) {} resolve(); });
+      rq.on('timeout', () => rq.destroy(new Error('timeout')));
+      rq.end();
+    })).catch(() => { try { res.end('{}'); } catch (e) {} });
+    return;
+  }
+
   if (method === 'GET' && route === '/radio/musicbrainz') {
     return serveMusicBrainz(req, res, u);
   }
