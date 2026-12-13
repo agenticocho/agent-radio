@@ -2305,6 +2305,7 @@ function reorderFavorite(sourceId, targetId, after=false){
 const $ = s => document.querySelector(s), audio = $('#audio'), eq = $('#eq');
 for (let i=0;i<24;i++){let b=document.createElement('i');b.className='bar';b.style.height='4px';eq.appendChild(b)}
 let audioCtx=null, analyser=null, sourceNode=null, raf=null;
+let capturedStream=null;   // the stream sourceNode is actually reading; a station change replaces it
 // v11 Analysis Bridge v2: shares Agent Radio's sole MediaElementSourceNode.
 let analysisEngine=null, analysisFreq=null, analysisTime=null, analysisLastMs=0, analysisWasPaused=true;
 window.agentRadioAnalysisState=null;
@@ -3033,12 +3034,17 @@ function startEQ(){
     audioCtx ||= new (window.AudioContext||window.webkitAudioContext)();
     if(!analyser){
       analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 1024;
-      analyser.smoothingTimeConstant = 0.75;
+      analyser.fftSize = 8192;              // the size the analysis engine reads; no resize after this
+      analyser.smoothingTimeConstant = 0.6;
     }
-    if(!sourceNode){
+    // A station change gives the audio element a new capture stream. A source node built from the old one
+    // reads silence for ever, which is exactly what happened: the equaliser worked until the first switch
+    // and then froze while the music played on. Re-tap whenever the stream is a different object.
+    if(!sourceNode || stream !== capturedStream){
+      try{ sourceNode && sourceNode.disconnect(); }catch(e){}
       sourceNode = audioCtx.createMediaStreamSource(stream);
       sourceNode.connect(analyser);          // read-only tap: NOT connected to destination
+      capturedStream = stream;
       // The analysis engine wants 8192-point float data (frequency + time domain), which
       // is a different shape from the 1024-point byte data driving the bars. Tap the same
       // source twice rather than compromising either.
@@ -6380,6 +6386,41 @@ function completeNarrationWithin(value,maxWords){
   return {text:bounded,changed:bounded!==text,issue:narrationCompletionIssue(bounded)};
 }
 
+// A 4B model asked the same question with the same constraints converges on the same sentence. Mike heard
+// "the label's fault, not the scheduling" and "the label's fault, not the listener's" across stations and
+// genres: that is mode collapse, not a template in here. Two deterministic remedies rather than a scolding:
+// give every segment a different angle to take, and show the model the lines it has just produced.
+const NARRATION_ANGLES = [
+  'the gap between when it was recorded and when it was released',
+  'the label that released it and the decisions it made',
+  'the lineup on the session',
+  'the year, and what else was happening around it',
+  'the hour it lands in and the station scheduling it',
+  'the genre and the phrases that give it away',
+  'the artwork or the packaging',
+  'what a reissue of it is really for'
+];
+const narrationAngle = () => NARRATION_ANGLES[Math.floor(Math.random() * NARRATION_ANGLES.length)];
+const _narrationRecent = [];   // module scope on purpose: resetting it per call made the memory useless
+const narrationFold = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const narrationSimilar = (a, b) => {
+  const A = narrationFold(a).split(' ').filter(Boolean), B = narrationFold(b).split(' ').filter(Boolean);
+  if(!A.length || !B.length) return false;
+  const runs = new Set();
+  for(let i = 0; i + 3 < A.length; i++) runs.add(A.slice(i, i + 4).join(' '));
+  for(let i = 0; i + 3 < B.length; i++) if(runs.has(B.slice(i, i + 4).join(' '))) return true;   // a shared four-word run is mimicry
+  const setB = new Set(B);
+  return A.filter(w => setB.has(w)).length / Math.max(A.length, B.length) > 0.7;
+};
+const narrationWithAngle = (base, angle) => base
+  + `\n\nTHIS SEGMENT: build the sentence around ${angle}. Do not mention any other angle.`
+  + (_narrationRecent.length
+      ? `\n\nALREADY SAID IN THIS SESSION. Do not reuse their wording, their structure or their punchline:\n- `
+        + _narrationRecent.join('\n- ')
+      : '');
+
+if(typeof window!=='undefined') window.__narrationDebug={angle:narrationAngle, similar:narrationSimilar, withAngle:narrationWithAngle, recent:_narrationRecent};
+
 async function doNarrate(auto){
   auto = auto === true;
   if(!djEnabled()){ if(!auto)toast('DJ is off'); return; }
@@ -6470,7 +6511,30 @@ async function doNarrate(auto){
   if(btn){ btn.classList.add('busy'); btn.textContent='■ Stop'; }
   if(!auto) showAiInline('<span class="spin"></span> Narrating…');
   let text='';
-  try{ ntMark(telemetryRunId,'llmGenerationStart'); text = narrationConnectiveGuard(await window.AgentRadioLLM.chat({system:a52r3BoundedNarrationSystem, user:meta, kind:'narrate', temperature:(personaKey==='shockjock'?0.6:0.2), expectedArtist:_expected.artist, expectedTrack:_expected.track})); ntMark(telemetryRunId,'llmGenerationEnd',{ok:true}); }
+  try{
+    ntMark(telemetryRunId,'llmGenerationStart');
+    // Keep the applied-guard shape the port-report suite pins: text = narrationConnectiveGuard(await ... chat(
+    const narrateArgs = (angle, temperature) => ({ system: narrationWithAngle(a52r3BoundedNarrationSystem, angle), user: meta, kind: 'narrate',
+      temperature, expectedArtist: _expected.artist, expectedTrack: _expected.track });
+    // shockjock was 0.6; a 4B at 0.6 under fixed constraints saturates onto its favourite line
+    const baseTemp = personaKey === 'shockjock' ? 0.85 : 0.5;
+    const firstAngle = narrationAngle();
+    text = narrationConnectiveGuard(await window.AgentRadioLLM.chat(narrateArgs(firstAngle, baseTemp)));
+    if(text && _narrationRecent.some(prev => narrationSimilar(text, prev))){
+      const secondAngle = narrationAngle();
+      const second = narrationConnectiveGuard(await window.AgentRadioLLM.chat(narrateArgs(secondAngle, Math.min(1.0, baseTemp + 0.15))));
+      if(second && !_narrationRecent.some(prev => narrationSimilar(second, prev))){
+        text = second;
+        ntMark(telemetryRunId,'narrationRepeated',{retried:true, angle:secondAngle});
+      } else {
+        // never ship a line that is the last one in disguise: a fresh angle beats a stale echo
+        text = '';
+        ntMark(telemetryRunId,'narrationRepeated',{retried:true, dropped:true});
+      }
+    }
+    if(text){ _narrationRecent.unshift(text); _narrationRecent = _narrationRecent.slice(0, 8); }
+    ntMark(telemetryRunId,'llmGenerationEnd',{ok:true});
+  }
   catch(err){
     ntMark(telemetryRunId,'llmGenerationEnd',{ok:false,errorClass:err&&err.code||'error'});
     ntCloseRun(run,err&&err.code==='timeout'?'timed_out':'failed',{errorClass:err&&err.code||'error'});
