@@ -19,9 +19,19 @@ const GENRE_AFFECT={
 let genreFamily='other',genreTrack='default',genreRecent=[],genreCacheKey='',genreCache=null,latestGenreCard=null;
 const ghash=v=>{let h=2166136261;for(const c of String(v))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
 function gfamily(v){v=String(v||'other').toLowerCase();return GENRE_AFFECT[v]?v:v==='spoken'?'spoken':'other'}
-function gregion(v,a,t){return a<.34?'low':v<.42?'dark':a>.63||t>.64?'tense':'bright'}
+function gregion(v,a,t){
+  // Thresholds that do not lie about what was measured. Previously 'bright' began at .42 valence - below
+  // neutral - so radiant words could label a dark track, and 'tense' fired on arousal alone, so high-energy joy
+  // and anger got the same words. Positive valence now wins when the music is also energetic, 'dark' is reserved
+  // for genuinely negative valence, and 'low' only takes over when the music is actually quiet.
+  if(v>=.60&&a>=.62)return 'bright';   // energetic and positive: not 'tense'
+  if(a<.30)return 'low';
+  if(v<.45)return 'dark';
+  if(a>=.63||t>=.62)return 'tense';
+  return 'bright';
+}
 function gpick(a,seed,avoid=[]){for(let i=0;i<a.length;i++){const x=a[(ghash(seed)+i)%a.length];if(!avoid.includes(x))return x}return a[0]}
-function genreView(vm){if(!vm||!vm.ready)return vm;if(genreFamily==='spoken')return{...vm,state:'spoken source',adjective:'interpretation unavailable',phrase:'Agent Radio does not infer musical emotion from speech.',nearby:[]};const b=GENRE_AFFECT[genreFamily]||GENRE_AFFECT.other,r=gregion(vm.valence,vm.arousal,vm.tension),key=`${genreTrack}|${genreFamily}|${r}|${vm.arc}|${Math.round(vm.valence*10)}|${Math.round(vm.arousal*10)}`;if(key===genreCacheKey&&genreCache)return genreCache;const word=gpick(b[r],key,genreRecent.slice(-5)),adj=gpick(b[r],key+'adj',[word,...genreRecent.slice(-4)]),noun=gpick(b.nouns,key+'noun'),arc=vm.resolution?'finds a resting place':vm.fermata?'holds at the threshold':vm.arc==='climax'?'reaches full intensity':vm.arc==='opening'?'takes shape':'gathers detail',motion=vm.arousal>.68?'presses forward':vm.arousal<.28?'settles inward':'keeps its balance',phrase=`the ${noun} ${arc} and ${motion}`;const nearby=vm.nearby.map((n,i)=>{const nr=gregion(n[1],n[2],vm.tension),nw=gpick(b[nr],key+'near'+i,[word,adj]);return[nw,n[1],n[2],n[3],n[4],n[5]]});genreRecent.push(word);genreRecent=genreRecent.slice(-10);genreCacheKey=key;genreCache={...vm,state:word,adjective:adj,phrase,nearby,baseState:vm.state,genreFamily};return genreCache}
+function genreView(vm){if(!vm||!vm.ready)return vm;if(genreFamily==='spoken')return{...vm,state:'spoken source',adjective:'interpretation unavailable',phrase:'Agent Radio does not infer musical emotion from speech.',nearby:[]};const b=GENRE_AFFECT[genreFamily]||GENRE_AFFECT.other,r=gregion(vm.valence,vm.arousal,vm.tension),key=`${genreTrack}|${genreFamily}|${r}|${vm.arc}`;if(key===genreCacheKey&&genreCache)return genreCache;const word=gpick(b[r],key,genreRecent.slice(-3)),adj=gpick(b[r],key+'adj',[word,...genreRecent.slice(-2)]),noun=gpick(b.nouns,key+'noun'),arc=vm.resolution?'finds a resting place':vm.fermata?'holds at the threshold':vm.arc==='climax'?'reaches full intensity':vm.arc==='opening'?'takes shape':'gathers detail',motion=vm.arousal>.68?'presses forward':vm.arousal<.28?'settles inward':'keeps its balance',phrase=`the ${noun} ${arc} and ${motion}`;const nearby=vm.nearby.map((n,i)=>{const nr=gregion(n[1],n[2],vm.tension),nw=gpick(b[nr],key+'near'+i,[word,adj]);return[nw,n[1],n[2],n[3],n[4],n[5]]});genreRecent.push(word);genreRecent=genreRecent.slice(-10);genreCacheKey=key;genreCache={...vm,state:word,adjective:adj,phrase,nearby,baseState:vm.state,genreFamily};return genreCache}
 
 const finite=v=>typeof v==='number'&&Number.isFinite(v);
 function distance(s,v,a){return (s[1]-v)**2+(s[2]-a)**2;}

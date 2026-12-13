@@ -11,9 +11,9 @@ a2b333e2191510f3862a8c7d7038e4e8839b7e062f04911b8d909796c6e578b7  ./app/agent-ra
 526af7ddc720e7f4a2bd3a09a29f99cc23d4c45b83e3de5e3d4dd1fa144ac8ec  ./app/agent-radio-grounded-story-v1.js
 8879943f1e0464931f0be831f353c12efd5c57cc92ac07571cae7dd26ddb454b  ./app/agent-radio-harmonic-orbit.js
 1891815d54c9b3b84a0e92a20f15362087ad905bdb5a586d0b7cbeb537c8ce5d  ./app/agent-radio-harmonic-position.js
-cc1b5374c1c34117edd38e4c12ad736565ccd87bc3aa691e7bfeff96f862f290  ./app/agent-radio-live-native-adapter.js
+12dd5cc518229663d82e3a5de27350e080fbc1cf56099b3bb11aab2c7c490e1c  ./app/agent-radio-live-native-adapter.js
 67ae35e77cc42618a3c8a8779d0e41b380380bba5f45f2026847c1030a5e09ff  ./app/agent-radio-llm-bridge-v11.2.js
-450fd701bd2265ca28e453c790911248044c585b196ce2e441e114d677bd0b50  ./app/agent-radio-musical-affect.js
+09785fce75dcfabebc96166bf12d651d54092386b341d864a27b7f81c41ce3b6  ./app/agent-radio-musical-affect.js
 9798107d71e9fda74a5cae828f74a1fcbeea48970f317892c69823dad82f35da  ./app/agent-radio-narration-output-guard-v1.js
 ce1460ed095ddd8ac96f772194379aa4fede1ddb4908af5e69aac4f0d586f0fe  ./app/agent-radio-narration-telemetry-v1.js
 0bc902e4e30cb07e0a77d01639a7d39a3427807f455544fd8cb3360901ab8648  ./app/agent-radio-narrative-foundation-v1.js
@@ -45,9 +45,9 @@ a2b333e2191510f3862a8c7d7038e4e8839b7e062f04911b8d909796c6e578b7  ./docs/agent-r
 526af7ddc720e7f4a2bd3a09a29f99cc23d4c45b83e3de5e3d4dd1fa144ac8ec  ./docs/agent-radio-grounded-story-v1.js
 8879943f1e0464931f0be831f353c12efd5c57cc92ac07571cae7dd26ddb454b  ./docs/agent-radio-harmonic-orbit.js
 1891815d54c9b3b84a0e92a20f15362087ad905bdb5a586d0b7cbeb537c8ce5d  ./docs/agent-radio-harmonic-position.js
-cc1b5374c1c34117edd38e4c12ad736565ccd87bc3aa691e7bfeff96f862f290  ./docs/agent-radio-live-native-adapter.js
+12dd5cc518229663d82e3a5de27350e080fbc1cf56099b3bb11aab2c7c490e1c  ./docs/agent-radio-live-native-adapter.js
 67ae35e77cc42618a3c8a8779d0e41b380380bba5f45f2026847c1030a5e09ff  ./docs/agent-radio-llm-bridge.js
-450fd701bd2265ca28e453c790911248044c585b196ce2e441e114d677bd0b50  ./docs/agent-radio-musical-affect.js
+09785fce75dcfabebc96166bf12d651d54092386b341d864a27b7f81c41ce3b6  ./docs/agent-radio-musical-affect.js
 9798107d71e9fda74a5cae828f74a1fcbeea48970f317892c69823dad82f35da  ./docs/agent-radio-narration-output-guard.js
 ce1460ed095ddd8ac96f772194379aa4fede1ddb4908af5e69aac4f0d586f0fe  ./docs/agent-radio-narration-telemetry.js
 10b08f0eb8aa30031b053b5cf6ed465a4b4389c2641e69741e1a238cf3a05821  ./docs/agent-radio-native-card-bridge.js
@@ -120,6 +120,7 @@ ffc04d36ec5d5bc1c81b9565b5c36bd4ce33580d687cd8f2d16914dbec92baa6  ./tests/tests-
 711d573fbc9e2ea2be3a70a6e17ef5dc99fd27d1363cf36bb1cf67cb488a29d0  ./tests/tests-launcher-contract.cjs
 faf770b114870ed6389dce54f01f683dd5433a33fcb0a8f7f326b557390ff61c  ./tests/tests-layout-contract.cjs
 58a81d237e8dc91d50420fd2b431226054a8655b69d296b3a7d6a4e68ec53f2a  ./tests/tests-link-out-mirror.cjs
+08ae0a674e38aee3e1256dd934cd99ce2139e34d90c256465a4959882ed22896  ./tests/tests-musical-affect.cjs
 85f2abb96f046783bc9ece7190a2ab1e7da37503547c4dbfa7ba03b1fb643ef6  ./tests/tests-narration-duck.cjs
 8ada9ba2e1822c2f112e5af4895ae5e0353377e60271df00f4f3a4b43e874561  ./tests/tests-narration-subject.cjs
 8619e7daa797e6d8ce156338e8c7cc840cfd0dfd972866a19a21a4254b1475f0  ./tests/tests-port-report-fixes.cjs
