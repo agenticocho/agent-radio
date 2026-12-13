@@ -160,6 +160,8 @@ e73fded3fa13b722be71b13bea5d51c492b4d74d3631972c1a752a107ae666b2  ./tools/grid-t
 701ddec66580d5072df5bb8eb13407292ee90aa18ddd99b2bfc306342d6d7add  ./tools/grid-token/texture.py
 ecc9955462ff995527357a2457d26b34cd011cf5b529901a554429099c2bc9eb  ./tools/harmonic-session.mjs
 93853cc4742e933b1dae737935cc2c63a0ab5beac2ab7aff9b4e1cbba9f0b1fb  ./tools/link-out.mjs
+3c040660453351cfa7422cc0c0899cf9b7a76b954e898f6c03783d128b763401  ./tools/mb-index.py
+c40a2381010cc7f3c441d684a1525946d1f0b923be7db6666077efb7f91996cf  ./tools/mb-query.py
 d7e58982febbb73cf66cdba36097850fa4ecefcfe4f83291fe203fd4451cd98b  ./tools/merge-catalogue-floor.mjs
 a0b045f9c68337a1779c06db8beb2296d3428b0079de8fc682ceb15199131af8  ./tools/native-card.mjs
 34dc67458b32cf68fa2369635e9670ff291066da4104841368d3985a8cf3262f  ./tools/probe-silence.py
