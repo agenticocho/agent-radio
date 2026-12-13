@@ -23,7 +23,7 @@ cbf3906fe8094064517203527c10b961d5dea28c0bf241ffd1068081e201913b  ./app/agent-ra
 cb38e476bb36e5789a4e6d36ba7b6f113ea9faddb68d0908ab2b549c10035526  ./app/agent-radio-native-card-demo.js
 1473dc4f77626b62fa66050713022405296c844a83e477f75431dc31f40231d4  ./app/agent-radio-native-card-engine.source.cjs
 f0de73dbfdd3a64c1f5eb7f69498607a7204521184d8f662510d86634a13add7  ./app/agent-radio-native-card-ui.js
-924b658b4ce9dc2fe36ba0740ee7840f032aef2bc9a6a7eca1529586b9ddce3b  ./app/agent-radio-relay-v11.2.js
+8b2ebf7a9e24169dc644dcb0ee022922a4315d7bff3f123a22ce8c83323b38b1  ./app/agent-radio-relay-v11.2.js
 35054d8aa4e462cbdc58f9e2fe33a5813f55fab9745a97a8f0b5041c00849c11  ./app/agent-radio-runtime-controller-browser-v1.js
 f8d38ef367fbd10d862888441a0e79fa50c96548a66bee61e57c74e8faea661c  ./app/agent-radio-story-packet-v1.js
 5f9cb3ab77f6f4240059e9a9ebd1feae971ba49938c9d94c56adbfd0a2a81c35  ./app/agent-radio-taxonomy-v1.js

@@ -2325,6 +2325,62 @@ function mbSpacer() {
   mbNextAt = Date.now() + wait + 1100;
   return wait ? new Promise((r) => setTimeout(r, wait)) : Promise.resolve();
 }
+// ── local MusicBrainz index (no network, no rate limit) ─────────────────────────────────────────────
+// Built from the JSON-line dumps in AgentDJ-archives: mbdump/recording (artist, title, length, tags) and
+// mbdump/release-group (first-release-date, type). Measured coverage on six real tracks: the dates come back
+// for the ones the dump carries (Genesis/Mama -> 1983 Single, Wallflowers/One Headlight -> 1997 Single) and
+// nothing is invented when they are absent. Tried before the API so a known track never touches the network.
+const AGENTRADIO_MB_LOCAL_PATH = process.env.AGENT_RADIO_MB_LOCAL_DB
+  || '/Volumes/SanDisk2TB/SanDisk2TB-Mac/AgentDJ-archives/musicbrainz/agentdj.sqlite';
+let _mbLocal = null, _mbLocalTried = false;
+function getMbLocal() {
+  if (_mbLocalTried) return _mbLocal;
+  _mbLocalTried = true;
+  // better-sqlite3 is not installed in this runtime; Node 22 ships node:sqlite (DatabaseSync), whose
+  // prepare().get() API matches closely enough to use behind the same calls. Options differ - readOnly, not
+  // readonly - so each is opened with its own signature.
+  try {
+    if (Database) {
+      _mbLocal = new Database(AGENTRADIO_MB_LOCAL_PATH, { readonly: true, fileMustExist: true });
+    } else {
+      const { DatabaseSync } = require('node:sqlite');
+      _mbLocal = new DatabaseSync(AGENTRADIO_MB_LOCAL_PATH, { readOnly: true });
+    }
+  } catch (e) {
+    console.error(`[agent-radio] local MB index unavailable (${AGENTRADIO_MB_LOCAL_PATH}): ${e.message}`);
+    _mbLocal = null;
+  }
+  return _mbLocal;
+}
+function mbNorm(s) {
+  return String(s || '').toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]/g, ' ')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function localMbFacts(artist, title) {
+  const db = getMbLocal();
+  if (!db || !artist || !title) return null;
+  try {
+    const a = mbNorm(artist), t = mbNorm(title);
+    const rg = db.prepare('SELECT title, first_date, primary_type, genres FROM release_groups WHERE artist_norm=? AND title_norm=? LIMIT 1').get(a, t);
+    const rec = db.prepare('SELECT title, length, genres, tags FROM recordings WHERE artist_norm=? AND title_norm=? LIMIT 1').get(a, t);
+    if (!rg && !rec) return null;
+    return {
+      recordingTitle: (rec && rec.title) || (rg && rg.title) || title,
+      artist: artist,
+      releaseTitle: (rg && rg.title) || null,
+      firstReleaseDate: (rg && rg.first_date) || null,
+      releaseType: (rg && rg.primary_type) || null,
+      durationMs: (rec && rec.length) || null,
+      genres: (rec && rec.genres) || (rg && rg.genres) || null,
+      source: 'local-index'
+    };
+  } catch (e) { return null; }
+}
+
 const MB_TTL_MS = 24 * 60 * 60 * 1000;
 const MB_NEG_TTL_MS = 10 * 60 * 1000;
 const MB_TIMEOUT_MS = 6000;
@@ -2414,6 +2470,13 @@ async function serveMusicBrainz(req, res, u) {
     }
   }
   try {
+    const local = localMbFacts(artist, title);
+    if (local) {
+      mbCache.set(key, { facts: local, ts: now, neg: false });
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Agent-Radio-Cache': 'LOCAL' });
+      res.end(JSON.stringify({ ok: true, facts: local, source: 'local-index' }));
+      return;
+    }
     await mbSpacer();   // one request per second, as their guidelines require
     const json = await fetchMusicBrainz(artist, title);
     const facts = extractMbFacts(json);
