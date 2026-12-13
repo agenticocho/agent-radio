@@ -146,13 +146,17 @@ for (const rel of PAGES) {
     `${rel}: the clause that asked a text model to describe audio it never receives is back`);
   assert.doesNotMatch(src, /the instrument, the playing, the tempo, the texture\. \w/,
     `${rel}: the sound-describing clause is back in another form`);
-  assert.match(src, /Write exactly ONE complete spoken sentence, fifteen words maximum/,
-    `${rel}: the one-sentence / fifteen-word instruction is gone`);
-  assert.match(src, /No second sentence\./, `${rel}: the no-second-sentence bound is gone`);
+  // Restored variety contract (continuity review, 19Aug26 §8A + rev3): two sentences are allowed again, and the
+  // one-shape blame verdict is explicitly forbidden - it made every narration end in "somebody's fault".
+  assert.match(src, /one or two complete sentences, thirty words maximum/,
+    `${rel}: the two-sentence / thirty-word bound is gone`);
+  assert.match(src, /narrationShapeBrief/,
+    `${rel}: the per-persona shape chooser is gone, so every line will share one shape again`);
+  assert.doesNotMatch(src, /who is to blame/,
+    `${rel}: the blame mandate is back - it forces every narration into one verdict shape`);
+  assert.doesNotMatch(src, /asleep at the wheel/, `${rel}: the blame template example is back`);
   assert.match(src, /You have not heard the recording: never describe the sound, the instrument, the playing, the tempo or the texture, and never claim to hear anything\./,
     `${rel}: the "you have not heard the recording" instruction is gone`);
-  assert.match(src, /Aim your verdict at the FACTS you were given/,
-    `${rel}: the verdict is no longer aimed at facts`);
   // The connective guard, and that it is actually applied to the model's output rather than declared.
   assert.match(src, /const narrationConnectiveGuard = \(s\) => String\(s \|\| ''\)/, `${rel}: the connective guard is gone`);
   assert.match(src, /text = narrationConnectiveGuard\(await window\.AgentRadioLLM\.chat\(/,
