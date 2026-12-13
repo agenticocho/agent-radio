@@ -6210,7 +6210,7 @@ function narrationFallbackLine(){
   const station = ((current && current.name) || 'Agent Radio').trim();
   const np = (current && current._np) || null;
   const artist = (np && (np.artist || np.composer)) || '';
-  const title = (np && (np.title || np.work)) || '';
+  const title = String((np && (np.title || np.work)) || '').replace(/\s*[-–]\s*\d{1,2}:\d{2}\s*$/, '').trim();
   if(artist && title) return `${station}, with ${artist} and ${title}.`;
   if(artist) return `${station}, and more from ${artist}.`;
   return `${station}, still on the air.`;
@@ -6454,7 +6454,7 @@ const NARRATION_ANGLES = [
   'what a reissue of it is really for'
 ];
 const narrationAngle = () => NARRATION_ANGLES[Math.floor(Math.random() * NARRATION_ANGLES.length)];
-const _narrationRecent = [];   // module scope on purpose: resetting it per call made the memory useless
+let _narrationRecent = [];     // module scope on purpose: resetting it per call made the memory useless
 let _narrateAttempts = 0;   // consecutive attempts that never reached speech
 const narrationFold = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const narrationSimilar = (a, b) => {
@@ -6478,13 +6478,12 @@ if(typeof window!=='undefined') window.__narrationDebug={angle:narrationAngle, s
 async function doNarrate(auto){
   // A rejection schedules another attempt 250 ms later and the same model produces the same rejected line, so
   // the station cycles narrate/stop for ever. Three silent attempts and it waits for the next track.
-  _narrateAttempts++;
   if(auto && _narrateAttempts > 3){
-    narrationDiag({event:'backoff', attempts:_narrateAttempts, stationId:(current&&current.id)||null});
     setAiBadge('connected');
     showAiInline('Narration is failing repeatedly — waiting for the next track.');
-    return;
-  }
+    return;                                  // note: no increment here, or the counter runs away and the
+  }                                          // brake never releases
+  _narrateAttempts++;
 
   auto = auto === true;
   if(!djEnabled()){ if(!auto)toast('DJ is off'); return; }
@@ -6499,7 +6498,7 @@ async function doNarrate(auto){
   const online = await refreshAi();
   ntMark(telemetryRunId,'llmProbeEnd',{ok:!!online});
   if(run !== _narrationRun || epoch !== _stationEpoch || !current || current.id !== stationId){ ntCloseRun(run,'cancelled',{cancelReason:'context_changed_after_probe'}); return; }
-  if(!online){ ntCloseRun(run,'failed',{errorClass:'llm_offline'}); if(!auto) showAiInline('Local AI not running — start llama-server (port 8081) to enable narration.'); return; }
+  if(!online){ narrationDiag({event:'abort', why:'llm_offline'}); ntCloseRun(run,'failed',{errorClass:'llm_offline'}); if(!auto) showAiInline('Local AI not running — start llama-server (port 8081) to enable narration.'); return; }
   const npSnapshot = current._np || null;
   // v23: what this narration is about. A track when the stream announced one,
   // the station otherwise — never the raw ICY slot, which can hold a promo line
@@ -6603,15 +6602,17 @@ async function doNarrate(auto){
         text = second;
         ntMark(telemetryRunId,'narrationRepeated',{retried:true, angle:secondAngle});
       } else {
-        // never ship a line that is the last one in disguise: a fresh angle beats a stale echo
-        text = '';
-        ntMark(telemetryRunId,'narrationRepeated',{retried:true, dropped:true});
+        // Keep the line. Blanking it here sent an empty string down the pipe, which the next check turned into
+        // the station-name fallback - so an echoed line became no line at all, and the segment read like a
+        // machine reading a label. A slightly repeated sentence is worth more than that.
+        ntMark(telemetryRunId,'narrationRepeated',{retried:true, keptFirst:true});
       }
     }
     if(text){ _narrationRecent.unshift(text); _narrationRecent = _narrationRecent.slice(0, 8); }
     ntMark(telemetryRunId,'llmGenerationEnd',{ok:true});
   }
   catch(err){
+    narrationDiag({event:'abort', why:'llm_failed', code:(err&&err.code)||'error', message:String((err&&err.message)||'').slice(0,120)});
     ntMark(telemetryRunId,'llmGenerationEnd',{ok:false,errorClass:err&&err.code||'error'});
     ntCloseRun(run,err&&err.code==='timeout'?'timed_out':'failed',{errorClass:err&&err.code||'error'});
     _narrating=false; if(btn){ btn.classList.remove('busy'); btn.textContent='🗣 Narrate'; }
@@ -6681,6 +6682,7 @@ async function doNarrate(auto){
   if(completion.changed) ntMark(telemetryRunId,'textBounded',{strategy:'complete-sentences-only'});
   text=completion.text;
   if(completion.issue){
+    narrationDiag({event:'abort', why:'incomplete', issue:completion.issue, textLen:String(text||'').length});
     ntMark(telemetryRunId,'outputRejected',{errorClass:'incomplete-after-bounding',reason:completion.issue});
     ntCloseRun(run,'failed',{errorClass:'incomplete-after-bounding',reason:completion.issue});
     _narrating=false;
