@@ -6218,6 +6218,27 @@ function narrationUnsupportedNumbers(text, metadata){
 }
 /* ── narration numeric honesty v1 — end */
 
+// MusicBrainz throttles its search endpoint - 503 "the web server is currently busy" - and when it does,
+// every fact the narration relies on disappears with it: no release, no year, no label. The model is then left
+// with a station and a track name, and produces the same generic sentence for every one of them, which is
+// exactly what "the narrations all sound alike now" looks like from the outside. Wikipedia still answers, so
+// the artist gets one real sentence of background even when the discography lookup is unavailable.
+async function narrationArtistBackground(artist){
+  const name = String(artist || '').trim();
+  if(!name || /^unknown$/i.test(name)) return '';
+  try{
+    const s = await fetch('https://en.wikipedia.org/w/rest.php/v1/search/title?limit=1&q=' + encodeURIComponent(name), {cache:'no-store'});
+    if(!s.ok) return '';
+    const sj = await s.json();
+    const title = sj && sj.pages && sj.pages[0] && sj.pages[0].title;
+    if(!title) return '';
+    const r = await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title), {cache:'no-store'});
+    if(!r.ok) return '';
+    const d = await r.json();
+    const ex = String(d.extract || '').split(/(?<=[.!?])\s/).slice(0, 1).join(' ').slice(0, 240);
+    return ex ? `Background on the artist (Wikipedia, safe to state): ${ex}` : '';
+  }catch(e){ return ''; }
+}
 function groundingFactsFor(s){
   const m = s && s._trackArtMeta;
   if(!m) return '';
@@ -6458,11 +6479,17 @@ async function doNarrate(auto){
   // labeled fact block — narration still cannot invent beyond what's given.
   let enrichment = '';
   try{ enrichment = await fetchWikiExtract(current._detailLink); }catch(e){}
+  if(!enrichment){ try{ enrichment = await narrationArtistBackground((current._trackArtMeta && current._trackArtMeta.artistName) || _expected.artist); }catch(e){} }
   if(!narrationContextIsCurrent(epoch, stationId, trackKey, run)){ ntCloseRun(run,'cancelled',{cancelReason:'context_changed_during_enrichment'}); return; }
   ntMark(telemetryRunId,'contextSnapshot',{stationId:stationId,trackKey:trackKey||'',persona:personaKey,voiceKey:speakerKey});
   // Feature 2: cross-track callback context (session-based, capped by history)
   const curKey = trackKey;
   const callback = stationOnly ? '' : recentCallbackContext(curKey);
+  // Nothing from the network? The session still knows what it has just played: specific, always true, and
+  // enough to build a sentence around when the discography lookup is down.
+  const historyLine = (Array.isArray(trackHistory) && trackHistory.length)
+    ? `Already played in this session: ${trackHistory.slice(0, 3).map(h => `${h.artist} - ${h.title}`).join('; ')}.`
+    : '';
   // Feature 7: adaptive length — briefer right at a track transition
   const lenHint = narrationLengthHint();
   const grounding = groundingFactsFor(current);
@@ -6472,7 +6499,8 @@ async function doNarrate(auto){
     + (grounding ? `\n${grounding}` : '')
     + (gapFact ? `\n${gapFact.line}` : '')
     + (enrichment ? `\nBackground (from Wikipedia, optional — use only if it fits naturally): ${enrichment}` : '')
-    + (callback ? `\n${callback}` : '');
+    + (callback ? `\n${callback}` : '')
+    + ((callback || !historyLine) ? '' : `\n${historyLine}`);
   const personaLine = persona.styleLine ? (' ' + persona.styleLine) : '';
   // Feature 11: genre-native vocabulary, offered not mandated
   const lingo = lingoFor(genre);

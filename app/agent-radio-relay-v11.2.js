@@ -2552,11 +2552,13 @@ if (method === 'GET' && route === '/agent-radio-story-packet-v1.js') {
   // Favicon proxy (NEW v7) — registered-station-only, SSRF-guarded, cached.
   if (method === 'GET' && route === '/radio/musicbrainz') {
     return serveMusicBrainz(req, res, u);
+  }
 
-// Agent DJ catalog enrichment (NEW v23) -- style tags + audio features + co-occurrence.
-if (method === 'GET' && route === '/radio/enrich') {
-return serveDjEnrich(req, res, u);
-}
+  // Agent DJ catalog enrichment (NEW v23) -- style tags + audio features + co-occurrence.
+  // This was nested inside the musicbrainz branch above, so it could never match: every /radio/enrich
+  // request fell through to a 404 and the caller saw a missing feature rather than a misplaced one.
+  if (method === 'GET' && route === '/radio/enrich') {
+    return serveDjEnrich(req, res, u);
   }
 
   if (method === 'GET' && route.startsWith('/favicon/')) {
