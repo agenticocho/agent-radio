@@ -32,3 +32,28 @@ The page reports one summary per utterance to `GET /narration/diag` on the relay
   than muting the narration
 - `{event:"attach_ok", ctx:"running"}` — the analyser is driving the mouth
 - `{frames, rmsMax, mouthMax}` — what the analyser actually measured during the utterance
+
+## 3. The voice engine generates up to its whole context window
+
+`neuTTS._infer_ggml` calls the backbone with `max_tokens=self.max_context`, so generation only stops when the
+model emits its end token. When it fails to, a three-word line becomes **29 seconds of audio** and the call
+takes 25-100 s; the duration guard then refuses the result, the client retries, and the station appears to
+start narrating and stop.
+
+The fix is a per-chunk cap in the announcement server, applied around each `infer` call and restored after:
+
+    tts.max_context = min(base, 96 + 28 * words)
+
+Measured before: 5.4 s, 31.7 s, 38.2 s, one 102.7 s, one 503. After: eight consecutive 200s, worst case
+30 s on a cold process, steady state 1.4-6.3 s, and no refusals.
+
+Do **not** fix this by recycling the process on a counter. That was tried: the port is dead for a cold start
+(~20 s) every cycle, so the cure is worse than the disease. Recycle only if a synthesis is slow, and only
+after the response has been sent.
+
+## 4. Contention from other agents is enough to look like a fault
+
+Two 35B-class engines holding 16.2 GB pinned in Metal plus a 32 GB download on a 32 GB machine produced:
+voice latency swings of 1.6 s to 34 s for identical lines, and :19081 accepting connections then returning
+zero bytes for 90 s (twice). Both symptoms vanished once the load did. Check `memory_pressure` and
+`vm.swapusage` before blaming the code, and check who else is running models on this box.
