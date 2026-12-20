@@ -24,7 +24,10 @@ hear.
 Pick the one that matches how much you care about the awkward stations.
 
 **1. Just open the website.** <https://agenticocho.github.io/agent-radio-v11/> — nothing to
-download, nothing to install, and the only version that works on a phone. Start here.
+download, nothing to install, and the only version that works on a phone. This is the v11
+build: it plays the stations (relaying the ones that need it), but the AI features — narration,
+spoken DJ intros, asking about a track — need the local app. Start here for plain listening on
+any device. The current full build is v18.2, run with option 3 below.
 
 **2. Download a folder and double-click.** Get `dist.zip`, unzip it anywhere (your Desktop is fine),
 double-click **index.html**. It opens like any web page and works from a USB stick.
