@@ -29,6 +29,10 @@ build: it plays the stations (relaying the ones that need it), but the AI featur
 spoken DJ intros, asking about a track — need the local app. Start here for plain listening on
 any device. The current full build is v18.2, run with option 3 below.
 
+> **v18.2 (the full build):** same radio, more on top — a live analysis panel, overlay/ducking
+> between two stations at once, recording and a listening diary, spoken DJ intros (NeuTTS), and
+> a sleep timer. It needs the local app (option 3); the hosted page is v11.
+
 **2. Download a folder and double-click.** Get `dist.zip`, unzip it anywhere (your Desktop is fine),
 double-click **index.html**. It opens like any web page and works from a USB stick.
 
