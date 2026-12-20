@@ -10429,7 +10429,17 @@ async function loadCatalogInternal(){
     }
   }
   if (!loadedFromRelay) {
-    window.__arLoadLiteStations(LITE_EMBEDDED_STATIONS);
+    // Prefer the full hosted catalogue (1,960) when present; fall back to the embedded 36.
+    let full = null;
+    try {
+      const r = await fetch('./stations.json', {cache:'no-store'});
+      if (r.ok) {
+        const j = await r.json();
+        const arr = (j && Array.isArray(j.stations)) ? j.stations : (Array.isArray(j) ? j : null);
+        if (arr && arr.length) full = arr;
+      }
+    } catch(e) {}
+    window.__arLoadLiteStations(full || LITE_EMBEDDED_STATIONS);
   }
   // end Lite standalone catalogue load
   {const _cl=$('#catalogLoader'); if(_cl) _cl.remove();}
