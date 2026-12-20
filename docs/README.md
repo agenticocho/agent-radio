@@ -3,7 +3,7 @@
 **A radio you open in a browser tab.** No download, no install, no account, no API key, no
 permissions — and it is the only version that works on a phone.
 
-<https://agenticocho.github.io/agent-radio-v11/>
+</agent-radio-lite>
 
 ![The Agent Radio window: a station list on the left, the chosen station in the middle, what is
 playing on the right, and the player along the bottom.](../assets/screenshot.png)
@@ -140,8 +140,8 @@ snapshot and must be refreshed by hand.
 ## Verifying
 
 ```sh
-curl -s https://agenticocho.github.io/agent-radio-v11/ | grep -c mobileView
-curl -s https://agenticocho.github.io/agent-radio-v11/now-playing.json | head -c 200
+curl -s https://agenticocho.github.io/agent-radio-lite/ | grep -c mobileView
+curl -s https://agenticocho.github.io/agent-radio-lite/now-playing.json | head -c 200
 node tests/tests-static-build.cjs
 ```
 
