@@ -24,14 +24,15 @@ hear.
 Pick the one that matches how much you care about the awkward stations.
 
 **1. Just open the website.** <https://agenticocho.github.io/agent-radio-v11/> — nothing to
-download, nothing to install, and the only version that works on a phone. This is the v11
-build: it plays the stations (relaying the ones that need it), but the AI features — narration,
-spoken DJ intros, asking about a track — need the local app. Start here for plain listening on
-any device. The current full build is v18.2, run with option 3 below.
+download, nothing to install, and the only version that works on a phone. This is the v18.2 Lite
+build: it plays the stations (relaying the ones that need it) and carries the v18.2 engines in
+the browser, but the full AI stack — local LLM narration, Whisper transcription, NeuTTS voice —
+needs the local app. Start here for plain listening on any device. The current full build is
+v18.2, run with option 3 below.
 
 > **v18.2 (the full build):** same radio, more on top — a live analysis panel, overlay/ducking
 > between two stations at once, recording and a listening diary, spoken DJ intros (NeuTTS), and
-> a sleep timer. It needs the local app (option 3); the hosted page is v11.
+> a sleep timer. It needs the local app (option 3); the hosted page is v18.2 Lite.
 
 **2. Download a folder and double-click.** Get `dist.zip`, unzip it anywhere (your Desktop is fine),
 double-click **index.html**. It opens like any web page and works from a USB stick.
@@ -146,8 +147,8 @@ studio — a bed with real dispatch traffic riding over it — except here you c
 ### The spoken and written half (needs the local server)
 
 Some extra features ask a language model that runs on your own machine, so they need the terminal
-way of starting Agent Radio (option 3 above). The hosted page and the downloaded folder do not have
-them, and nothing else depends on them.
+way of starting Agent Radio (option 3 above). The hosted page has a lightweight speech fallback (browser speech synthesis) but not the full
+AI stack; the downloaded folder does not have them either. Nothing else depends on them.
 
 - **Spoken DJ intros** — a voice introducing the station before it plays. Off until you install it;
   the **A⁺** badge says `offline` until then. See *Spoken DJ intros* below.
