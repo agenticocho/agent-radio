@@ -147,8 +147,9 @@ studio — a bed with real dispatch traffic riding over it — except here you c
 ### The spoken and written half (needs the local server)
 
 Some extra features ask a language model that runs on your own machine, so they need the terminal
-way of starting Agent Radio (option 3 above). The hosted page has a lightweight speech fallback (browser speech synthesis) but not the full
-AI stack; the downloaded folder does not have them either. Nothing else depends on them.
+way of starting Agent Radio (option 3 above). The hosted page has a lightweight speech fallback
+(browser speech synthesis) but not the full AI stack; the downloaded folder does not have them
+either. Nothing else depends on them.
 
 - **Spoken DJ intros** — a voice introducing the station before it plays. Off until you install it;
   the **A⁺** badge says `offline` until then. See *Spoken DJ intros* below.
