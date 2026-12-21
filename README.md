@@ -127,6 +127,15 @@ All four are **estimates computed in the browser from the audio itself**, not fr
 tags, and each says so on its own face: *heuristic labels · major/minor only*. They describe the
 music; they are not a review of it, and a station that publishes no track data still gets them.
 
+> **Cross-reference — SentimentChord v25.1.** The **Emotional** view above (phrase on a valence/
+> arousal plane) is the same three-dial model — Russell's VAD — that SentimentChord v25.1
+> (`agenticocho/sentiment-chord`, `index.html`) reads and writes. The two apps talk over a
+> tri-channel live bridge: `sentimentchord_bridge_v1` (chord stream, full compatibility with
+> Agent Radio v18.2), `psych-bridge-v1`, and `chroma_psych_bridge_v1`, with a `psych-session-v1`
+> manifest for save/restore/diff and a `Quad-App Live Bridge & Session` card. Agent Radio's VAD
+> output can steer SentimentChord's Harmonic Affect Sculptor, and SentimentChord can stage incoming
+> chords into its bridge preview — but it never starts Tone.js playback or drone on its own.
+
 Along the bottom: play, pause, next and previous favourite, volume, and a mute. There is a **●
 record** button that saves the live stream to a file while you listen, a **sleep timer** to stop
 after a set time, and a **wake alarm** to start a station at a set time.
