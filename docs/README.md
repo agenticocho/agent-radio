@@ -140,8 +140,8 @@ snapshot and must be refreshed by hand.
 ## Verifying
 
 ```sh
-curl -s https://agenticocho.github.io/agent-radio-lite/ | grep -c mobileView
-curl -s https://agenticocho.github.io/agent-radio-lite/now-playing.json | head -c 200
+curl -s https://agenticocho.github.io/agent-radio-v11/agent-radio-lite/ | grep -c mobileView
+curl -s https://agenticocho.github.io/agent-radio-v11/agent-radio-lite/now-playing.json | head -c 200
 node tests/tests-static-build.cjs
 ```
 
