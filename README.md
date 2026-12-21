@@ -23,7 +23,7 @@ hear.
 
 Pick the one that matches how much you care about the awkward stations.
 
-**1. Just open the website.** <https://agenticocho.github.io/agent-radio-v11/agent-radio-lite/> — nothing to
+**1. Just open the website.** [Agent Radio Lite](https://agenticocho.github.io/agent-radio-v11/agent-radio-lite/) — nothing to
 download, nothing to install, and the only version that works on a phone. This is the v18.2 Lite
 build: it plays the stations (relaying the ones that need it) and carries the v18.2 engines in
 the browser, but the full AI stack — local LLM narration, Whisper transcription, NeuTTS voice —
